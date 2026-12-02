@@ -4,6 +4,8 @@ import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { asyncRoute, HttpError } from "../lib/http.js";
 
+import { rankOffers } from "../lib/semanticOffers.js";
+
 export const conciergeRouter = Router();
 const input = z.object({ message: z.string().trim().min(1).max(500) });
 const filters = z.object({
@@ -67,20 +69,38 @@ conciergeRouter.post("/", requireAuth, asyncRoute(async (req, res) => {
       throw new HttpError(503, "AI concierge is temporarily unavailable.");
     }
     const time = new Date();
-    const offers = await prisma.deal.findMany({
+    const embeddingModel = process.env.AI_CONCIERGE_EMBEDDING_MODEL;
+    const semanticEnabled = process.env.AI_CONCIERGE_SEMANTIC_ENABLED === "true" && Boolean(embeddingModel);
+    const candidates = await prisma.deal.findMany({
       where: {
         isActive: true, status: "approved", startsAt: { lte: time }, endsAt: { gt: time },
         discountPct: selected.minDiscount === undefined ? undefined : { gte: selected.minDiscount },
         restaurant: { isActive: true, cuisine: selected.cuisine ? { contains: selected.cuisine, mode: "insensitive" } : undefined }
       },
-      select: { id: true, title: true, discountPct: true, endsAt: true,
+      select: { id: true, title: true, description: true, menuItem: true, discountPct: true, endsAt: true,
         restaurant: { select: { id: true, name: true, cuisine: true, address: true } } },
-      orderBy: [{ discountPct: "desc" }, { id: "asc" }], take: 10
+      orderBy: [{ discountPct: "desc" }, { id: "asc" }], take: semanticEnabled ? 64 : 10
     });
+    let ranked = candidates.slice(0, 10);
+    let retrievalMode = "structured";
+    if (semanticEnabled && embeddingModel && candidates.length) {
+      try {
+        ranked = await rankOffers(parsed.data.message, candidates, offer => [offer.restaurant.name, offer.restaurant.cuisine, offer.title, offer.description, offer.menuItem ?? ""].join("\n"), key, embeddingModel);
+        retrievalMode = "semantic";
+      } catch { retrievalMode = "structured_fallback"; }
+    }
+    // Recheck eligibility after external calls; never return stale or unpublished offers.
+    const checkedAt = new Date();
+    const eligible = await prisma.deal.findMany({
+      where: { id: { in: ranked.map(o => o.id) }, isActive: true, status: "approved", startsAt: { lte: checkedAt }, endsAt: { gt: checkedAt }, discountPct: selected.minDiscount === undefined ? undefined : { gte: selected.minDiscount }, restaurant: { isActive: true, cuisine: selected.cuisine ? { contains: selected.cuisine, mode: "insensitive" } : undefined } },
+      select: { id: true, title: true, discountPct: true, endsAt: true, restaurant: { select: { id: true, name: true, cuisine: true, address: true } } }
+    });
+    const byId = new Map(eligible.map(o => [o.id, o]));
+    const offers = ranked.flatMap(o => { const current = byId.get(o.id); return current ? [current] : []; });
     res.json({
-      filters: selected, offers,
+      filters: selected, offers, retrievalMode,
       message: offers.length ? "Matching active offers are listed below." : "No active offers matched the extracted filters.",
-      limitations: "Only cuisine and minimum discount are supported. Menu prices, dietary suitability and distance are not verified."
+      limitations: "Cuisine and minimum discount are hard filters. Semantic ranking is limited to the first 64 eligible candidates and does not verify menu prices, dietary suitability or distance."
     });
   } finally { inFlight--; }
 }));
