@@ -5,6 +5,8 @@ import { requireAuth } from "../middleware/auth.js";
 import { asyncRoute, HttpError } from "../lib/http.js";
 
 import { rankOffers } from "../lib/semanticOffers.js";
+import { persistentRank } from "../lib/persistentOffers.js";
+import { recommendGrounded } from "../lib/groundedRecommendations.js";
 
 export const conciergeRouter = Router();
 const input = z.object({ message: z.string().trim().min(1).max(500) });
@@ -85,9 +87,27 @@ conciergeRouter.post("/", requireAuth, asyncRoute(async (req, res) => {
     let retrievalMode = "structured";
     if (semanticEnabled && embeddingModel && candidates.length) {
       try {
-        ranked = await rankOffers(parsed.data.message, candidates, offer => [offer.restaurant.name, offer.restaurant.cuisine, offer.title, offer.description, offer.menuItem ?? ""].join("\n"), key, embeddingModel);
-        retrievalMode = "semantic";
+        const describe = (offer: typeof candidates[number]) => [offer.restaurant.name, offer.restaurant.cuisine, offer.title, offer.description, offer.menuItem ?? ""].join("\n");
+        if (process.env.AI_CONCIERGE_PGVECTOR_ENABLED === "true") {
+          try {
+            ranked = await persistentRank(parsed.data.message, candidates, describe, key, embeddingModel);
+            retrievalMode = "pgvector";
+          } catch {
+            ranked = await rankOffers(parsed.data.message, candidates, describe, key, embeddingModel);
+            retrievalMode = "semantic_fallback";
+          }
+        } else {
+          ranked = await rankOffers(parsed.data.message, candidates, describe, key, embeddingModel);
+          retrievalMode = "semantic";
+        }
       } catch { retrievalMode = "structured_fallback"; }
+    }
+    let recommendationMode = "ranked";
+    if (process.env.AI_CONCIERGE_RAG_ENABLED === "true" && ranked.length) {
+      try {
+        ranked = await recommendGrounded(parsed.data.message, ranked.map(o => ({...o, description:o.description.slice(0,1000)})), key, model);
+        recommendationMode = "grounded_selection";
+      } catch { recommendationMode = "ranked_fallback"; }
     }
     // Recheck eligibility after external calls; never return stale or unpublished offers.
     const checkedAt = new Date();
@@ -98,8 +118,8 @@ conciergeRouter.post("/", requireAuth, asyncRoute(async (req, res) => {
     const byId = new Map(eligible.map(o => [o.id, o]));
     const offers = ranked.flatMap(o => { const current = byId.get(o.id); return current ? [current] : []; });
     res.json({
-      filters: selected, offers, retrievalMode,
-      message: offers.length ? "Matching active offers are listed below." : "No active offers matched the extracted filters.",
+      filters: selected, offers, retrievalMode, recommendationMode,
+      message: offers.length ? "Matching active offers are listed below." : "No recommendations matched the request.",
       limitations: "Cuisine and minimum discount are hard filters. Semantic ranking is limited to the first 64 eligible candidates and does not verify menu prices, dietary suitability or distance."
     });
   } finally { inFlight--; }
