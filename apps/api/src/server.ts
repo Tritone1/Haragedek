@@ -20,6 +20,7 @@ import { adminRouter } from "./routes/admin.js";
 import { pushRouter } from "./routes/push.js";
 import { placesRouter } from "./routes/places.js";
 import { setupRouter } from "./routes/setup.js";
+import { conciergeRouter } from "./routes/concierge.js";
 import { errorHandler, notFound } from "./lib/http.js";
 import { sendSavedDealExpiryNotifications } from "./lib/push.js";
 
@@ -113,6 +114,7 @@ app.use("/api/admin", adminRouter);
 app.use("/api/push", pushRouter);
 app.use("/api/places", placesRouter);
 app.use("/api/setup", setupRouter);
+app.use("/api/concierge", conciergeRouter);
 
 if (env.NODE_ENV === "production" && existsSync(webDistDir)) {
   app.use(express.static(webDistDir, {
