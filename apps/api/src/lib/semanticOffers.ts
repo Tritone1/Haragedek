@@ -48,14 +48,14 @@ export async function rankOffers<T extends { id: string }>(
     const text = describe(offer).slice(0, 3000);
     return { offer, text, hash: fingerprint(model + "\n" + text) };
   });
-  const missing = [...new Map(docs.filter(d => !cache.has(d.hash)).map(d => [d.hash,d])).values()];
-  const embeddings = await embed([query, ...missing.map(d => d.text)], key, model, request);
-  // Snapshot hits before any evictions and use local vectors for the entire request.
+  // Snapshot cache hits before awaiting the provider, so concurrent eviction is harmless.
   const vectors = new Map<string, number[]>();
   for (const d of docs) {
     const hit = cache.get(d.hash);
     if (hit) vectors.set(d.hash, hit);
   }
+  const missing = [...new Map(docs.filter(d => !vectors.has(d.hash)).map(d => [d.hash,d])).values()];
+  const embeddings = await embed([query, ...missing.map(d => d.text)], key, model, request);
   for (let i = 0; i < missing.length; i++) {
     const hash = missing[i]!.hash, v = embeddings[i+1]!;
     vectors.set(hash,v); cache.set(hash,v);
@@ -65,8 +65,6 @@ export async function rankOffers<T extends { id: string }>(
     if (first === undefined) break;
     cache.delete(first);
   }
-  // Other concurrent calls may have evicted hits while the provider was running.
-  if (docs.some(d => !vectors.has(d.hash))) throw new Error("Embedding cache changed; retry");
   return docs.map(d => ({ offer:d.offer, score:cosine(embeddings[0]!, vectors.get(d.hash)!) }))
     .sort((a,b) => b.score-a.score || a.offer.id.localeCompare(b.offer.id))
     .slice(0,10).map(d=>d.offer);
