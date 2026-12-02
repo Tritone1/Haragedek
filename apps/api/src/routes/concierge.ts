@@ -9,6 +9,10 @@ import { persistentRank } from "../lib/persistentOffers.js";
 import { recommendGrounded } from "../lib/groundedRecommendations.js";
 
 export const conciergeRouter = Router();
+conciergeRouter.get("/status", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ enabled: process.env.AI_CONCIERGE_ENABLED === "true" && Boolean(process.env.OPENAI_API_KEY && process.env.AI_CONCIERGE_MODEL) });
+});
 const input = z.object({ message: z.string().trim().min(1).max(500) });
 const filters = z.object({
   cuisine: z.string().trim().max(80).optional(),

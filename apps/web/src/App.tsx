@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation } from "react-router-dom";
 import { AdminPage } from "./pages/AdminPage";
 import { AuthPage } from "./pages/AuthPage";
+import { ConciergeSection } from "./components/ConciergeSection";
 import { DealCard } from "./components/DealCard";
 import { DealDetailPage } from "./pages/DealDetailPage";
 import { MerchantPage } from "./pages/MerchantPage";
@@ -690,7 +691,7 @@ function ConsumerApp() {
 
   return <div className="min-h-screen overflow-x-hidden bg-night text-white">
     <Navigation query={query} setQuery={setQuery} onLocationClick={() => { requestLocation(); document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
-    <main><Hero /><LiveOffers /><FlashDeals /><VenueDirectory query={query} setQuery={setQuery} onNavigate={navigateInApp} /><MapSection selected={selectedVenue} onSelect={setSelectedVenue} onTaxi={setTaxiVenue} userPosition={userPosition} locationStatus={locationStatus} locationMessage={locationMessage} onRequestLocation={requestLocation} routeRequest={routeRequest} routeMode={routeMode} onStartRoute={startRoute} /></main>
+    <main><Hero /><ConciergeSection /><LiveOffers /><FlashDeals /><VenueDirectory query={query} setQuery={setQuery} onNavigate={navigateInApp} /><MapSection selected={selectedVenue} onSelect={setSelectedVenue} onTaxi={setTaxiVenue} userPosition={userPosition} locationStatus={locationStatus} locationMessage={locationMessage} onRequestLocation={requestLocation} routeRequest={routeRequest} routeMode={routeMode} onStartRoute={startRoute} /></main>
     <footer className="px-5 py-9 text-center text-[11px] text-muted"><p>© {new Date().getFullYear()} BakuNights · All offers valid for today only</p></footer>
     {taxiVenue && <TaxiSheet venue={taxiVenue} onClose={() => setTaxiVenue(null)} />}
   </div>;

@@ -39,3 +39,10 @@ The next stage supports PostgreSQL pgvector storage and constrained LLM selectio
 Set AI_CONCIERGE_RAG_ENABLED=true to enable the grounded selection stage, with a chat model supporting JSON object output. The model receives the query and retrieved public records, and returns only up to five existing IDs. Unknown IDs or malformed output trigger ranked fallback. The API rechecks selected offers against live eligibility and returns factual database fields, not generated descriptions or prices. This is a constrained retrieval-augmented recommendation pipeline, not a free-text conversational answer generator.
 
 Run from apps/api: `npx tsx --test tests/semanticOffers.test.ts tests/groundedRecommendations.test.ts`, then `npm run typecheck` and `npm run build`. Tests are authored, not executed. Staging integration checks must cover fresh and cached vectors, changed descriptions, missing extension, concurrent updates, expired offers, malformed model outputs, and provider timeouts. Verify Prisma migration drift implications before adopting the optional table permanently. All new modes default off; no live database changes have been applied.
+
+
+## Web concierge interface
+
+The active consumer homepage includes a responsive AI concierge section when GET /api/concierge/status reports enabled. The status endpoint exposes only a boolean; no credentials are returned. Login is required to submit queries. The interface shows actual offer cards with detail links, discount (if present), Baku-time expiry, provider fallback notices and limitations. It supports example prompts, cancellation, retry and clearing session-local history. Queries are independent; no conversation history is sent to the server. Native Expo UI is not included.
+
+Staging checks: run the API and web typechecks/builds; verify that the section is hidden when disabled, login and return navigation work, a valid authenticated query returns links to approved offers, 401/429/503 and timeout states are legible, clearing cancels pending results, and mobile widths do not overflow. Browser and integration tests have not been executed for this change. Enable only after staging verification.
